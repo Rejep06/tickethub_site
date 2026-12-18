@@ -23,9 +23,33 @@ function normalizeSeatFields(seat: EditorSeatInput, requireLabels: boolean): Req
 export function normalizeSeat(seat: EditorSeatInput): Required<EditorSeatInput> & { x: string; y: string } {
     return normalizeSeatFields(seat, true);
 }
-/** Existing imported points may legitimately have unknown labels until staff completes them. */
+/** Existing imported points may keep unknown labels only during a sector-only rename.
+ * Any edit to row/number must provide a complete, valid seat identity.
+ */
 function normalizeExistingSeat(seat: EditorSeatInput): Required<EditorSeatInput> & { x: string; y: string } {
     return normalizeSeatFields(seat, false);
+}
+function mayPreserveIncompleteLabels(before: DraftSeat | undefined, after: DraftSeat): boolean {
+    if (!before) return false;
+    const labels = (value: DraftSeat) => [value.sector, value.row, value.number].map(item => storedText(item).trim());
+    const previous = labels(before);
+    const next = labels(after);
+    const hadUnknownLabels = previous.some(value => !value);
+    const stillHasUnknownLabels = next.some(value => !value);
+    // Narrow exception: permit changing the sector of imported points while their
+    // unknown row/number stay exactly as they were. Do not permit partial renumbering.
+    let sameGeometry = false;
+    try {
+        sameGeometry = coordinate(before.x) === coordinate(after.x)
+            && coordinate(before.y) === coordinate(after.y);
+    } catch {
+        return false;
+    }
+    return hadUnknownLabels && stillHasUnknownLabels
+        && previous[0] !== next[0]
+        && previous[1] === next[1]
+        && previous[2] === next[2]
+        && sameGeometry;
 }
 /** Read and edit are different operations: do not validate imported data during render.
  * Keep missing/overlong labels as they are; never invent a row/seat number or truncate it.
@@ -222,10 +246,17 @@ export function planChanges(original: DraftSeat[], current: DraftSeat[], version
     }
     // Existing duplicates remain visible as diagnostics, but a mutation must not introduce a collision.
     for (const value of identities.values()) if (value.count > 1 && value.changed) throw new Error('DUPLICATE_SEAT');
+    const originalById = new Map(original.filter(seat => seat.id).map(seat => [seat.id!, seat]));
     return {
         ...changes,
         create: changes.create.map(normalizeSeat),
-        update: changes.update.map(seat => ({ id: seat.id, ...normalizeExistingSeat(seat as EditorSeatInput) }))
+        update: changes.update.map(seat => {
+            const previous = originalById.get(seat.id);
+            const normalized = mayPreserveIncompleteLabels(previous, seat as DraftSeat)
+                ? normalizeExistingSeat(seat as EditorSeatInput)
+                : normalizeSeat(seat as EditorSeatInput);
+            return { id: seat.id, ...normalized };
+        })
     };
 }
 export function changeCount(changes: BulkEditInput): number { return changes.create.length + changes.update.length + changes.delete.length; }
