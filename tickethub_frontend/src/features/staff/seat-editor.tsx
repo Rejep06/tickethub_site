@@ -8,12 +8,13 @@ import { useApi, useTask } from '@/lib/hooks';
 import { ApiError } from '@/lib/api/client';
 import { editorApi, type EditorSnapshot, type EditorSeatInput } from '@/lib/api/editor';
 import { mediaPath } from '@/lib/safe';
-import { assertBatch, changeCount, clearAffectedAdjacency, coordinate, draftChanges, newSeatDrafts, normalizeSeat, planChanges, seatDrafts, seatIssues, seatsCsv, transformSeats, validateSeats, type DraftSeat, type Transform } from '@/lib/seat-editor';
+import { assertBatch, changeCount, clearAffectedAdjacency, coordinate, draftChanges, newSeatDrafts, normalizeSeat, numberConflicts, planChanges, seatDrafts, seatIssues, seatsCsv, transformSeats, validateSeats, type DraftSeat, type Transform } from '@/lib/seat-editor';
 import { useToast } from '@/components/ui/toast';
 import { UnsavedGuard } from '@/components/ui/unsaved-guard';
 import { Alert, Badge, Button, Card, Checkbox, ConfirmDialog, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Pagination, Select, Skeleton, StatusBadge, Tabs } from '@/components/ui';
 import { ImageUpload } from './image-upload';
 import { EditorCanvas, type CanvasTool } from './seat-editor-canvas';
+import { NumberReview, PointReview } from './seat-review';
 import { SeatBatchDialog } from './seat-editor-batch';
 interface History { past: DraftSeat[][]; current: DraftSeat[]; future: DraftSeat[][] }
 function download(contents: string, name: string, type: string) {
@@ -35,6 +36,7 @@ function SeatWorkspace({ initial, remoteVersion }: { initial: EditorSnapshot; re
     const [selected, setSelected] = useState(new Set<string>()), [tool, setTool] = useState<CanvasTool>('select'), [zoom, setZoom] = useState(1), [aspect, setAspect] = useState(1.6);
     const [sector, setSector] = useState(''), [row, setRow] = useState(''), [page, setPage] = useState(1), [batch, setBatch] = useState<'block' | 'csv' | null>(null);
     const [action, setAction] = useState<'reload' | 'delete' | 'publish' | 'clone' | null>(null), [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+    const [review, setReview] = useState<{ base: DraftSeat[]; rename?: { proposed: DraftSeat[]; conflicts: Set<string> } } | null>(null);
     const [imageBusy, setImageBusy] = useState(false), [onlyProblems, setOnlyProblems] = useState(false);
     const [localError, setLocalError] = useState<unknown>(null), [conflict, setConflict] = useState(false), [pendingReload, setPendingReload] = useState<'saved' | 'unknown' | null>(null);
     const task = useTask(), notify = useToast(), client = useQueryClient(), router = useRouter();
@@ -69,6 +71,17 @@ function SeatWorkspace({ initial, remoteVersion }: { initial: EditorSnapshot; re
         if (changeCount(diff) > 2000) throw new Error('BATCH_LIMIT');
         setHistory(current => ({ past: [...current.past, current.current].slice(-20), current: normalized, future: [] }));
         setLocalError(null);
+    }
+    function reviewRename(proposed: DraftSeat[]) {
+        const conflicts = new Set(numberConflicts(proposed, selected).keys());
+        if (conflicts.size) setReview({ base: seats, rename: { proposed, conflicts } });
+        else commit(proposed);
+    }
+    function applyReview(next: DraftSeat[]) {
+        if (!canEdit || review?.base !== seats) return;
+        commit(next);
+        setSelected(new Set(next.filter(seat => selected.has(seat.key)).map(seat => seat.key)));
+        setReview(null);
     }
     function edit(operation: () => void) { try { operation(); } catch (error) { setLocalError(error); } }
     function transform(keys: Set<string>, operation: Transform) { edit(() => commit(transformSeats(seats, keys, { aspect, ...operation }))); }
@@ -157,8 +170,9 @@ function SeatWorkspace({ initial, remoteVersion }: { initial: EditorSnapshot; re
             <aside className="stack plan-inspector">
                 <Card className="stack"><span className="eyebrow">ИНСТРУМЕНТЫ</span><h2>{chosen.length === 1 ? 'Свойства места' : 'Выделение'}</h2>
                     {chosen.length === 1 && issuesByKey.has(chosen[0].key) && <Alert>{issuesByKey.get(chosen[0].key)!.messages.map((message, index) => <p key={index}>{message}</p>)}</Alert>}
-                    {chosen.length === 1 ? <SeatProperties key={JSON.stringify(chosen[0])} seat={chosen[0]} disabled={!canEdit} onApply={value => { commit(seats.map(seat => seat.key === chosen[0].key ? { ...seat, ...normalizeSeat(value) } : seat)); }} /> : <p className="muted">{chosen.length ? `Выбрано ${chosen.length} мест. Можно перемещать, поворачивать и менять их нумерацию.` : 'Выберите место на холсте или в списке. Shift добавляет места к выделению.'}</p>}
+                    {chosen.length === 1 ? <SeatProperties key={JSON.stringify(chosen[0])} seat={chosen[0]} disabled={!canEdit} onApply={value => { reviewRename(seats.map(seat => seat.key === chosen[0].key ? { ...seat, ...normalizeSeat(value) } : seat)); }} /> : <p className="muted">{chosen.length ? `Выбрано ${chosen.length} мест. Можно перемещать, поворачивать и менять их нумерацию.` : 'Выберите место на холсте или в списке. Shift добавляет места к выделению.'}</p>}
                     {!chosen.length && canEdit && <Button variant="secondary" onClick={() => setPoint({ x: .5, y: .5 })}><Plus size={17} />Добавить место</Button>}
+                    <Button variant="secondary" disabled={!canEdit || seats.length < 2} onClick={() => setReview({ base: seats })}>Найти дубли по координатам</Button>
                 </Card>
                 {chosen.length > 0 && <SelectionTools disabled={!canEdit} chosen={chosen} onTransform={operation => transform(selected, operation)} onRename={(values, start) => {
                     const counters = new Map<string, number>();
@@ -168,12 +182,15 @@ function SeatWorkspace({ initial, remoteVersion }: { initial: EditorSnapshot; re
                         if (start !== null) { const group = JSON.stringify([next.sector, next.row]); const n = counters.get(group) ?? start; counters.set(group, n + 1); next.number = String(n); }
                         return [seat.key, next];
                     }));
-                    commit(seats.map(seat => changed.get(seat.key) ?? seat));
+                    reviewRename(seats.map(seat => changed.get(seat.key) ?? seat));
                 }} onDelete={() => setAction('delete')} />}
                 <Card className="stack"><h3>Готовность схемы</h3><p>{dirty ? `${count} изменений ещё не сохранено.` : 'Локальных изменений нет.'}</p><p className="muted small">Фоновая картинка необязательна. Опубликуйте схему и привяжите её к мероприятию до добавления билетов.</p><Button variant="secondary" disabled={plan.status !== 'DRAFT' || dirty || issues.length > 0 || !seats.length || task.busy || imageBusy || conflict || newer || !!pendingReload} onClick={() => setAction('publish')}>Опубликовать схему</Button><Button variant="ghost" disabled={task.busy || imageBusy} onClick={() => setAction('reload')}><RefreshCw size={16} />Обновить с сервера</Button><small>Разметка мест не создаёт билеты и не меняет наличие.</small></Card>
             </aside>
         </div>
         {dirty && <div className="editor-savebar"><div><strong>Изменения на холсте</strong><small>+{changes.create.length} новых · {changes.update.length} изменено · −{changes.delete.length} удалено · лимит 2000</small></div><Button busy={task.busy} disabled={conflict || newer || imageBusy || !!pendingReload} onClick={() => void task.run(save)}><Save size={18} />Сохранить изменения</Button></div>}
+        {review && (review.rename
+            ? <NumberReview {...review.rename} seats={review.base} disabled={!canEdit || review.base !== seats} onClose={() => setReview(null)} onApply={applyReview} />
+            : <PointReview seats={review.base} disabled={!canEdit || review.base !== seats} onClose={() => setReview(null)} onApply={applyReview} />)}
         {batch && <SeatBatchDialog id={plan.id} kind={batch} onClose={() => setBatch(null)} onApply={items => { const drafts = newSeatDrafts(items); commit([...seats, ...drafts]); setSelected(new Set(drafts.map(seat => seat.key))); }} />}
         {point && <Modal open title="Добавить место" onClose={() => setPoint(null)}><SeatProperties seat={{ sector: sector || 'A', row: row || '1', number: '1', x: coordinate(point.x), y: coordinate(point.y), adjacency_group: '', adjacency_position: null }} disabled={!canEdit} onApply={value => { const [added] = newSeatDrafts([value]); commit([...seats, added]); setSelected(new Set([added.key])); setPoint(null); }} /></Modal>}
         <ConfirmDialog open={!!action} title={action === 'reload' ? 'Загрузить схему с сервера?' : action === 'delete' ? `Убрать ${chosen.length} мест с холста?` : action === 'clone' ? 'Создать новую версию схемы?' : 'Опубликовать схему?'} danger={action === 'delete' || action === 'reload' && dirty} busy={task.busy} onClose={() => setAction(null)} onConfirm={() => {
@@ -211,7 +228,7 @@ function SelectionTools({ disabled, chosen, onTransform, onRename, onDelete }: {
     return <Card className="stack"><h3>Операции с выделением</h3><fieldset className="stack" disabled={disabled}>
         <div className="grid-2"><Field label="Сдвиг X, %"><Input type="number" step="any" value={dx} onChange={event => setDx(event.target.value)} /></Field><Field label="Сдвиг Y, %"><Input type="number" step="any" value={dy} onChange={event => setDy(event.target.value)} /></Field></div><Button variant="secondary" onClick={() => onTransform({ dx: Number(dx) / 100, dy: Number(dy) / 100 })}>Переместить</Button>
         <Field label="Поворот, °"><Input type="number" step="any" value={angle} onChange={event => setAngle(event.target.value)} /></Field><Button variant="secondary" onClick={() => onTransform({ angle: Number(angle) })}>Повернуть</Button><div className="actions"><Button variant="ghost" onClick={() => onTransform({ flipX: true })}>Отразить ↔</Button><Button variant="ghost" onClick={() => onTransform({ flipY: true })}>Отразить ↕</Button></div>
-        <details><summary>Переименовать / перенумеровать</summary><div className="stack"><Field label="Новый сектор (пусто — оставить)"><Input maxLength={50} value={sector} onChange={event => setSector(event.target.value)} /></Field><Field label="Новый ряд (пусто — оставить)"><Input maxLength={30} value={row} onChange={event => setRow(event.target.value)} /></Field><Field label="Первый номер (пусто — оставить)" hint="Нумерация слева направо, отдельно в каждом ряду."><Input type="number" min={1} step={1} value={start} onChange={event => setStart(event.target.value)} /></Field><Button variant="secondary" onClick={() => void task.run(async () => { const value = start.trim() ? Number(start) : null; if (value !== null && (!Number.isInteger(value) || value < 1)) throw new Error('INVALID_SEAT_LABEL'); onRename({ sector: sector.trim(), row: row.trim() }, value); })}>Применить к {chosen.length} местам</Button></div></details>
+        <details><summary>Переименовать / перенумеровать</summary><div className="stack"><Field label="Новый сектор (пусто — оставить)"><Input maxLength={50} value={sector} onChange={event => setSector(event.target.value)} /></Field><Field label="Новый ряд (пусто — оставить)"><Input maxLength={30} value={row} onChange={event => setRow(event.target.value)} /></Field><Field label="Первый номер (пусто — оставить)" hint="Для смены сектора оставьте поле пустым. Если указать число, места будут перенумерованы слева направо отдельно в каждом ряду."><Input type="number" min={1} step={1} value={start} onChange={event => setStart(event.target.value)} /></Field><Button variant="secondary" onClick={() => void task.run(async () => { const value = start.trim() ? Number(start) : null; if (value !== null && (!Number.isInteger(value) || value < 1)) throw new Error('INVALID_SEAT_LABEL'); onRename({ sector: sector.trim(), row: row.trim() }, value); })}>Применить к {chosen.length} местам</Button></div></details>
         <Button variant="danger" onClick={onDelete}><Trash2 size={17} />Убрать выделенные</Button>
     </fieldset>{task.error ? <ErrorState error={task.error} /> : null}</Card>;
 }

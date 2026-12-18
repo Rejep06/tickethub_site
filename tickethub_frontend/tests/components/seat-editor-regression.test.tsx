@@ -39,7 +39,8 @@ describe('imported seat diagnostics', () => {
         expect(screen.getAllByRole('row')).toHaveLength(3); // header + both original seats
         fireEvent.click(screen.getByRole('button', { name: 'Показать места с ошибками' }));
         expect(screen.getByRole('checkbox', { name: 'Только с ошибками (2)' })).toBeChecked();
-        expect(screen.getByText('Ряд: значение не указано.')).toBeInTheDocument();
+        // The same warning is also present in the full diagnostics list.
+        expect(within(screen.getByRole('complementary')).getByText('Ряд: значение не указано.')).toBeInTheDocument();
         expect(writes()).toHaveLength(0);
     });
     it('repairs one seat at a time and only sends that seat, keeping the other incomplete record', async () => {

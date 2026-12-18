@@ -2,7 +2,7 @@ import type { Seat } from './api/generated';
 import type { BulkEditInput, EditorSeatInput } from './api/editor';
 export const EDITOR_BATCH_LIMIT = 2000;
 export const EDITOR_PLAN_LIMIT = 50000;
-export interface DraftSeat extends Required<EditorSeatInput> { key: string; id?: string; x: string; y: string }
+export interface DraftSeat extends Required<EditorSeatInput> { key: string; id?: string; external?: boolean; x: string; y: string }
 const identityFields = ['sector', 'row', 'number', 'x', 'y'] as const;
 const fields = [...identityFields, 'adjacency_group', 'adjacency_position'] as const;
 export function coordinate(value: string | number): string {
@@ -37,11 +37,73 @@ export function hasSeatPosition(seat: Pick<EditorSeatInput, 'x' | 'y'>): boolean
 export function seatDrafts(seats: Seat[]): DraftSeat[] {
     return seats.map(seat => ({
         key: seat.id, id: seat.id,
+        // The live preview includes this read-only field, absent in the older generated schema.
+        ...('external_point_key' in seat && seat.external_point_key ? { external: true } : {}),
         sector: storedText(seat.sector), row: storedText(seat.row), number: storedText(seat.number),
         x: storedCoordinate(seat.x), y: storedCoordinate(seat.y),
         adjacency_group: storedText(seat.adjacency_group), adjacency_position: seat.adjacency_position ?? null
     }));
 }
+function seatIdentity(seat: DraftSeat): string {
+    return JSON.stringify([seat.sector, seat.row, seat.number].map(value => storedText(value).trim()));
+}
+
+/** Inspect the final layout, including filtered seats. Unrelated legacy collisions are ignored. */
+export function numberConflicts(proposed: DraftSeat[], selected: ReadonlySet<string>) {
+    const first = new Map<string, DraftSeat>();
+    const peers = new Map<string, DraftSeat>();
+    for (const seat of proposed) {
+        const identity = seatIdentity(seat);
+        const other = first.get(identity);
+        if (!other) first.set(identity, seat);
+        else {
+            if (selected.has(other.key)) peers.set(other.key, seat);
+            if (selected.has(seat.key)) peers.set(seat.key, other);
+        }
+    }
+    return peers;
+}
+
+export interface PointGroup {
+    position: string;
+    members: DraftSeat[];
+    keeper: string;
+    locked: boolean;
+}
+export function pointGroups(seats: DraftSeat[]): PointGroup[] {
+    const byPosition = new Map<string, DraftSeat[]>();
+    for (const seat of seats) {
+        if (!hasSeatPosition(seat)) continue;
+        // Match both stored coordinates at schema precision, never the rounded percentages on screen.
+        const position = coordinate(seat.x) + ' / ' + coordinate(seat.y);
+        const members = byPosition.get(position) ?? [];
+        members.push(seat);
+        byPosition.set(position, members);
+    }
+    const result: PointGroup[] = [];
+    for (const [position, members] of byPosition) {
+        if (members.length < 2) continue;
+        const external = members.filter(seat => seat.external);
+        const preferred = external[0] ?? members.find(seat => seat.id) ?? members[0];
+        result.push({ position, members, keeper: external.length > 1 ? '' : preferred.key, locked: external.length > 0 });
+    }
+    return result;
+}
+
+/** An empty choice skips the entire group. Never remove the last point or a protected seat. */
+export function duplicateKeys(groups: PointGroup[], choices: ReadonlyMap<string, string>, limit = EDITOR_BATCH_LIMIT) {
+    const removed = new Set<string>();
+    for (const group of groups) {
+        const keeper = choices.get(group.position) ?? group.keeper;
+        if (!keeper || (group.locked && keeper !== group.keeper) || !group.members.some(seat => seat.key === keeper)) continue;
+        for (const seat of group.members) {
+            if (removed.size >= limit) return removed;
+            if (seat.key !== keeper && !seat.external) removed.add(seat.key);
+        }
+    }
+    return removed;
+}
+
 export interface SeatIssue { key: string; id?: string; messages: string[] }
 /** Non-throwing diagnostics for existing/imported seats. Staff can repair one record at a time. */
 export function seatIssues(seats: DraftSeat[]): SeatIssue[] {
@@ -68,7 +130,7 @@ export function seatIssues(seats: DraftSeat[]): SeatIssue[] {
         if (position !== null && (!Number.isInteger(position) || position < 0 || position > 1000000)) add(seat.key, 'Позиция в группе: целое число от 0 до 1 000 000.');
         if (!seat.key || keys.has(seat.key)) add(seat.key, 'Повторяющийся или отсутствующий идентификатор места.');
         keys.add(seat.key);
-        const identity = JSON.stringify([seat.sector, seat.row, seat.number].map(value => storedText(value).trim()));
+        const identity = seatIdentity(seat);
         const group = identities.get(identity) ?? []; group.push(seat.key); identities.set(identity, group);
     }
     for (const group of identities.values()) if (group.length > 1) {
@@ -138,7 +200,7 @@ export function planChanges(original: DraftSeat[], current: DraftSeat[], version
     const updated = new Set(changes.update.map(seat => seat.id));
     const identities = new Map<string, { count: number; changed: boolean }>();
     for (const seat of current) {
-        const key = JSON.stringify([seat.sector, seat.row, seat.number].map(value => storedText(value).trim()));
+        const key = seatIdentity(seat);
         const previous = identities.get(key);
         identities.set(key, { count: (previous?.count ?? 0) + 1, changed: !!previous?.changed || !seat.id || updated.has(seat.id) });
     }
