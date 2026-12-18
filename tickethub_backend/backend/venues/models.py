@@ -64,6 +64,12 @@ class SeatingPlan(Record):
         if self.image and not self.rights_confirmed:
             raise ValidationError({'rights_confirmed': 'Подтвердите право использования схемы.'})
 
+    @property
+    def detached_draft(self):
+        # clone_plan copies the background and geometry but never the sync identity.
+        return (self.status == 'DRAFT' and not self.external_provider
+                and not self.external_layout_id and self.external_synced_at is None)
+
     def __str__(self):
         return f'{self.name} ({self.status})'
 
@@ -74,6 +80,8 @@ class Seat(Record):
     row = models.CharField(max_length=30, blank=True)
     number = models.CharField(max_length=30, blank=True)
     external_point_key = models.CharField(max_length=64, blank=True, default='', editable=False)
+    # Incomplete point in a detached copy. Not writable through serializers.
+    manual_point = models.BooleanField(default=False, db_default=False, editable=False)
     x = models.DecimalField(max_digits=7, decimal_places=6)
     y = models.DecimalField(max_digits=7, decimal_places=6)
     adjacency_group = models.CharField(max_length=80, blank=True)
@@ -88,8 +96,9 @@ class Seat(Record):
                 condition=~Q(external_point_key=''), name='seat_plan_external_point_unique'),
             models.CheckConstraint(condition=(
                 (~Q(sector='') & ~Q(row='') & ~Q(number='')) |
-                (Q(sector='', row='', number='') & ~Q(external_point_key=''))
-            ), name='seat_labels_complete_or_unknown'),
+                (Q(sector='', row='', number='') & ~Q(external_point_key='')) |
+                Q(manual_point=True, external_point_key='', row='', number='')
+            ), name='seat_labels_or_layout_point'),
             models.CheckConstraint(condition=Q(x__gte=0, x__lte=1, y__gte=0, y__lte=1), name='seat_coordinates_normalized'),
         ]
 
@@ -99,9 +108,11 @@ class Seat(Record):
 
     def clean(self):
         if not self.labels_known and not (
-            self.external_point_key and not any([self.sector, self.row, self.number])
+            (self.external_point_key and not any([self.sector, self.row, self.number]))
+            or (self.manual_point and not self.external_point_key and not self.row and not self.number
+                and self.plan_id and self.plan.detached_draft)
         ):
-            raise ValidationError('Укажите сектор, ряд и номер. Неизвестная геометрия создаётся только импортом.')
+            raise ValidationError('Укажите сектор, ряд и номер. В ручной копии можно начать с сектора.')
         if self.plan_id and self.plan.status != 'DRAFT':
             raise ValidationError('Изменять места можно только в черновике схемы.')
         if self.pk:

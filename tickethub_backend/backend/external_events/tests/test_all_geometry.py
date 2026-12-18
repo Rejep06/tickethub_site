@@ -157,7 +157,10 @@ class FullGeometryTests(TestCase):
         copy=clone_plan(self.plan.pk)
         self.assertEqual(copy.seats.count(),12075)
         self.assertEqual(copy.external_provider,'')
-        self.assertEqual(copy.seats.filter(external_point_key='').count(),5)
+        self.assertEqual(copy.seats.filter(external_point_key='').count(),12075)
+        self.assertEqual(copy.seats.filter(manual_point=False).count(),5)
+        self.assertEqual(copy.seats.filter(manual_point=True).count(),12070)
+        self.assertEqual(self.plan.seats.exclude(external_point_key='').count(),12075)
 
     def test_published_label_enrichment_does_not_move_coordinates(self):
         SeatingPlan.objects.filter(pk=self.plan.pk).update(status='PUBLISHED')

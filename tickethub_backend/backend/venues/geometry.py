@@ -29,7 +29,7 @@ def label(value, limit, name):
     return value.strip()
 
 
-def normalize_seat(data):
+def normalize_seat(data, *, sector_only=False):
     allowed = {'sector', 'row', 'number', 'x', 'y', 'adjacency_group', 'adjacency_position'}
     if set(data) - allowed:
         raise GeometryError('Обнаружены неизвестные поля места.')
@@ -41,8 +41,8 @@ def normalize_seat(data):
         raise GeometryError('Недопустимая позиция соседства.')
     return {
         'sector': label(data.get('sector'), 50, 'Сектор'),
-        'row': label(data.get('row'), 30, 'Ряд'),
-        'number': label(data.get('number'), 30, 'Номер'),
+        'row': '' if sector_only and data.get('row') == '' else label(data.get('row'), 30, 'Ряд'),
+        'number': '' if sector_only and data.get('number') == '' else label(data.get('number'), 30, 'Номер'),
         'x': coordinate(data.get('x')), 'y': coordinate(data.get('y')),
         'adjacency_group': group, 'adjacency_position': position,
     }

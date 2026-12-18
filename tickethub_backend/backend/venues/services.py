@@ -1,6 +1,6 @@
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.shortcuts import get_object_or_404
 from core.errors import require, check_version
 from .models import SeatingPlan, Seat, Venue
@@ -30,6 +30,9 @@ def publish_plan(plan_id, expected_version):
     plan = get_object_or_404(SeatingPlan.objects.select_for_update(), pk=plan_id)
     check_version(plan, expected_version)
     require(plan.status == 'DRAFT' and plan.seats.exists(), 'INVALID_PLAN', 'Нужен черновик с местами.')
+    if plan.detached_draft:
+        require(not plan.seats.filter(Q(sector='') | Q(row='') | Q(number='')).exists(),
+                'SEAT_LABELS_REQUIRED', 'Перед публикацией заполните сектор, ряд и номер всех мест.')
     if plan.image:
         require(plan.rights_confirmed and plan.rights_source,
                 'INVALID_PLAN', 'Подтвердите права на загруженный фон.')
@@ -55,7 +58,7 @@ def clone_plan(plan_id):
     )
     Seat.objects.bulk_create([Seat(plan=copy, sector=s.sector, row=s.row, number=s.number, x=s.x, y=s.y,
                                   adjacency_group=s.adjacency_group, adjacency_position=s.adjacency_position,
-                                  external_point_key=s.external_point_key if not s.labels_known else '')
+                                  manual_point=not s.labels_known)
                               for s in original.seats.all()])
     return copy
 
@@ -73,6 +76,7 @@ def save_seat(instance, data):
             'SEAT_LABELS_REQUIRED', 'Нужны сектор, ряд и номер.')
     for key, value in data.items():
         setattr(seat, key, value)
+    seat.manual_point = False
     seat.full_clean()
     seat.save()
     plan.version += 1

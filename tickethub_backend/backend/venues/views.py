@@ -81,8 +81,15 @@ class StaffPlanViewSet(CatalogViewSet):
         plan['external_geometry'] = obj.external_geometry
         plan['external_sectors'] = obj.external_sectors
         plan['total_seats'] = obj.seats.count()
-        plan['labels_unknown'] = obj.seats.filter(sector='', row='', number='').count()
-        return Response({'plan': plan, 'seats': SeatSerializer(obj.seats.all(), many=True).data})
+        seats = SeatSerializer(obj.seats.all(), many=True).data
+        plan['labels_unknown'] = sum(not seat['labels_known'] for seat in seats)
+        if obj.detached_draft and obj.external_geometry:
+            # The editor uses this key to lock duplicate removal. Legacy clones
+            # detach on first write, so preview must already show them as editable.
+            for seat in seats:
+                if not seat['labels_known']:
+                    seat['external_point_key'] = ''
+        return Response({'plan': plan, 'seats': seats})
 
 
 class StaffSeatViewSet(mixins.DestroyModelMixin, CatalogViewSet):
