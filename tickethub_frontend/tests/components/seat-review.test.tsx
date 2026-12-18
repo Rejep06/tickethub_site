@@ -62,6 +62,25 @@ it('moves 55 places, shows only the collision against a hidden place, and never 
     expect(payload.update.every(s => s.sector === 'Партер' && s.id !== 'occupied')).toBe(true);
 });
 
+
+it('renames the sector of imported points with unknown row and number without inventing labels', async () => {
+    snapshot.seats = Array.from({ length: 53 }, (_, i) => ({
+        ...seat, id: `unknown-${i}`, sector: '', row: '', number: '', x: String(i / 100), y: '0.5'
+    }));
+    renderApp(<SeatEditor id={ids.event} />);
+    click('Выбрать все видимые (53)');
+    fireEvent.click(screen.getByText('Переименовать / перенумеровать'));
+    change(screen.getByLabelText(/Новый сектор/), 'Партер');
+    click('Применить к 53 местам');
+
+    expect(screen.queryByRole('dialog', { name: 'Проверьте номера мест' })).toBeNull();
+    const payload = await save();
+    expect(payload.update).toHaveLength(53);
+    expect(payload.create).toEqual([]);
+    expect(payload.delete).toEqual([]);
+    expect(payload.update.every(item => item.sector === 'Партер' && item.row === '' && item.number === '')).toBe(true);
+});
+
 it('shows both selected collisions, allows cancellation and keeps the original seats', async () => {
     snapshot.seats = [seat, { ...seat, id: 'b', sector: 'B', x: '.7' }];
     renderApp(<SeatEditor id={ids.event} />);

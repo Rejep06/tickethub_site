@@ -11,13 +11,21 @@ export function coordinate(value: string | number): string {
     if (!Number.isFinite(n) || n < 0 || n > 1) throw new Error('INVALID_GEOMETRY');
     return n.toFixed(6);
 }
-export function normalizeSeat(seat: EditorSeatInput): Required<EditorSeatInput> & { x: string; y: string } {
+function normalizeSeatFields(seat: EditorSeatInput, requireLabels: boolean): Required<EditorSeatInput> & { x: string; y: string } {
     const labels = { sector: storedText(seat.sector).trim(), row: storedText(seat.row).trim(), number: storedText(seat.number).trim() };
-    if (!labels.sector || labels.sector.length > 50 || !labels.row || labels.row.length > 30 || !labels.number || labels.number.length > 30) throw new Error('INVALID_SEAT_LABEL');
+    if (labels.sector.length > 50 || labels.row.length > 30 || labels.number.length > 30
+        || requireLabels && (!labels.sector || !labels.row || !labels.number)) throw new Error('INVALID_SEAT_LABEL');
     const position = seat.adjacency_position ?? null;
     const group = storedText(seat.adjacency_group);
     if (group.length > 80 || position !== null && (!Number.isInteger(position) || position < 0 || position > 1000000)) throw new Error('INVALID_GEOMETRY');
     return { ...labels, x: coordinate(seat.x), y: coordinate(seat.y), adjacency_group: group, adjacency_position: position };
+}
+export function normalizeSeat(seat: EditorSeatInput): Required<EditorSeatInput> & { x: string; y: string } {
+    return normalizeSeatFields(seat, true);
+}
+/** Existing imported points may legitimately have unknown labels until staff completes them. */
+function normalizeExistingSeat(seat: EditorSeatInput): Required<EditorSeatInput> & { x: string; y: string } {
+    return normalizeSeatFields(seat, false);
 }
 /** Read and edit are different operations: do not validate imported data during render.
  * Keep missing/overlong labels as they are; never invent a row/seat number or truncate it.
@@ -44,8 +52,12 @@ export function seatDrafts(seats: Seat[]): DraftSeat[] {
         adjacency_group: storedText(seat.adjacency_group), adjacency_position: seat.adjacency_position ?? null
     }));
 }
-function seatIdentity(seat: DraftSeat): string {
-    return JSON.stringify([seat.sector, seat.row, seat.number].map(value => storedText(value).trim()));
+function seatIdentity(seat: DraftSeat): string | null {
+    const labels = [seat.sector, seat.row, seat.number].map(value => storedText(value).trim());
+    // Unknown labels are not a seat identity. In particular, dozens of imported
+    // points with empty row/number must not collide when their sector is renamed.
+    if (labels.some(value => !value)) return null;
+    return JSON.stringify(labels);
 }
 
 /** Inspect the final layout, including filtered seats. Unrelated legacy collisions are ignored. */
@@ -54,6 +66,7 @@ export function numberConflicts(proposed: DraftSeat[], selected: ReadonlySet<str
     const peers = new Map<string, DraftSeat>();
     for (const seat of proposed) {
         const identity = seatIdentity(seat);
+        if (identity === null) continue;
         const other = first.get(identity);
         if (!other) first.set(identity, seat);
         else {
@@ -131,7 +144,9 @@ export function seatIssues(seats: DraftSeat[]): SeatIssue[] {
         if (!seat.key || keys.has(seat.key)) add(seat.key, 'Повторяющийся или отсутствующий идентификатор места.');
         keys.add(seat.key);
         const identity = seatIdentity(seat);
-        const group = identities.get(identity) ?? []; group.push(seat.key); identities.set(identity, group);
+        if (identity !== null) {
+            const group = identities.get(identity) ?? []; group.push(seat.key); identities.set(identity, group);
+        }
     }
     for (const group of identities.values()) if (group.length > 1) {
         for (const key of group) add(key, 'Такие сектор, ряд и номер уже есть у другого места.');
@@ -201,6 +216,7 @@ export function planChanges(original: DraftSeat[], current: DraftSeat[], version
     const identities = new Map<string, { count: number; changed: boolean }>();
     for (const seat of current) {
         const key = seatIdentity(seat);
+        if (key === null) continue;
         const previous = identities.get(key);
         identities.set(key, { count: (previous?.count ?? 0) + 1, changed: !!previous?.changed || !seat.id || updated.has(seat.id) });
     }
@@ -209,7 +225,7 @@ export function planChanges(original: DraftSeat[], current: DraftSeat[], version
     return {
         ...changes,
         create: changes.create.map(normalizeSeat),
-        update: changes.update.map(seat => ({ id: seat.id, ...normalizeSeat(seat as EditorSeatInput) }))
+        update: changes.update.map(seat => ({ id: seat.id, ...normalizeExistingSeat(seat as EditorSeatInput) }))
     };
 }
 export function changeCount(changes: BulkEditInput): number { return changes.create.length + changes.update.length + changes.delete.length; }
