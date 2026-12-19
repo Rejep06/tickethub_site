@@ -9,7 +9,7 @@ from core.api import payload
 from core.serializers import ImageUploadSerializer, VersionActionSerializer, StrictSerializer
 from core.staff import CatalogViewSet
 from .models import Category, Participant, Event
-from .serializers import CategorySerializer, StaffCategorySerializer, ParticipantSerializer, EventSerializer, StaffEventSerializer
+from .serializers import CategorySerializer, StaffCategorySerializer, ParticipantSerializer, EventCardSerializer, EventDetailSerializer, StaffEventSerializer
 from .services import public_events, public_categories, save_event, save_category
 
 
@@ -79,19 +79,22 @@ class ParticipantList(generics.ListAPIView):
 
 class EventList(generics.ListAPIView):
     permission_classes = [AllowAny]
-    serializer_class = EventSerializer
+    serializer_class = EventCardSerializer
 
     def get_queryset(self):
-        return filtered_events(public_events(), self.request.query_params)
+        from .schedule import grouped_catalog
+        params = self.request.query_params
+        return grouped_catalog(filtered_events(public_events(), params), params)
 
 
 class EventDetail(generics.RetrieveAPIView):
     permission_classes = [AllowAny]
-    serializer_class = EventSerializer
+    serializer_class = EventDetailSerializer
     lookup_field = 'slug'
 
     def get_queryset(self):
-        return public_events()
+        from .schedule import with_series
+        return with_series(public_events().select_related(None).select_related('venue', 'category'))
 
 
 class StaffCategoryViewSet(CatalogViewSet):

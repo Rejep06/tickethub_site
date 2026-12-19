@@ -1,4 +1,5 @@
 'use client';
+import { eventWhen, requestSession } from '@/lib/schedule';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -7,7 +8,7 @@ import { useT, useLang } from '@/i18n/use-t';
 import { useApi, useTask } from '@/lib/hooks';
 import { checkoutApi, requestApi } from '@/lib/api/endpoints';
 import type { PaginatedRequest, Request as TicketRequest, Quote } from '@/lib/api/generated';
-import { auditTime, eventTime } from '@/lib/datetime';
+import { auditTime } from '@/lib/datetime';
 import { localized } from '@/lib/safe';
 import { Alert, Button, Card, ConfirmDialog, Currency, EmptyState, ErrorState, PageHeader, Pagination, Skeleton, StatusBadge } from '@/components/ui';
 export function RequestList({ compact = false }: {
@@ -20,7 +21,8 @@ export function RequestList({ compact = false }: {
       <h3>{t('requestNumber', { number: item.number })}</h3>
       <StatusBadge status={item.status}/>
     </div>
-    <p>{item.custom_event_name || t('requestTickets')} · {item.city}</p>
+    <p>{item.custom_event_name || requestSession(item, lang).title || t('requestTickets')} · {item.city}</p>
+    <p>{requestSession(item, lang).when}</p>
     <p>{t('ticketsCount', { count: item.quantity })}</p>
     <Link href={`/${lang}/account/requests/${item.id}`} className="text-link">{t('details')} →</Link>
   </Card>)}{!compact && <Pagination count={data.data.count} page={page} onChange={p => router.push(`?page=${p}`)}/>}</>}</div>;
@@ -45,8 +47,8 @@ export function RequestDetails({ id }: {
   </Alert>}
   <Card>
     <StatusBadge status={request.status}/>
-    <h2>{request.custom_event_name || (request.quotes[0] ? localized(request.quotes[0].event, 'title', lang) : t('requestTickets'))}</h2>
-    <p>{request.city} · {request.desired_date}</p>
+    <h2>{request.custom_event_name || requestSession(request, lang).title || (request.quotes[0] ? localized(request.quotes[0].event, 'title', lang) : t('requestTickets'))}</h2>
+    <p>{[request.city, requestSession(request, lang).when].filter(Boolean).join(' · ')}</p>
     <p>{t('ticketsCount', { count: request.quantity })} · <Currency value={request.budget_minor}/></p>
     <p>{request.preferences}</p>
     {request.together_required && <p>{t('together')}</p>}
@@ -75,7 +77,7 @@ function QuoteCard({ quote, requestId }: {
       <h3>{localized(quote.event, 'title', lang)}</h3>
       <StatusBadge status={quote.status}/>
     </div>
-    <p>{eventTime(quote.event.start_at, quote.event.venue.timezone, lang)}</p>
+    <p>{eventWhen(quote.event, lang)}</p>
     {quote.items.map(item => <div className="ticket-item" key={item.id}>
       <span>{localized(item, 'name', lang)} {item.sector} / {item.row} / {item.seat_number}</span>
       <Currency value={item.price_minor}/>

@@ -13,5 +13,5 @@ export default function Providers({ children, locale, messages, config }: {
 }) {
     useEffect(() => { document.documentElement.lang = locale; }, [locale]);
     const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 15000, retry: false, refetchOnWindowFocus: true }, mutations: { retry: false } } }));
-    return <NextIntlClientProvider locale={locale} messages={messages}><QueryClientProvider client={client}><PublicConfigProvider initial={config}><ToastProvider>{children}</ToastProvider></PublicConfigProvider></QueryClientProvider></NextIntlClientProvider>;
+    return <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC"><QueryClientProvider client={client}><PublicConfigProvider initial={config}><ToastProvider>{children}</ToastProvider></PublicConfigProvider></QueryClientProvider></NextIntlClientProvider>;
 }

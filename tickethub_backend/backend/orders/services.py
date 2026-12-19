@@ -120,7 +120,7 @@ def create_order_from_hold(user, data, idempotency_key, analytics_session_key=''
         subtotal_minor=pricing['subtotal_minor'], discount_minor=pricing['discount_minor'],
         promo_code=promo.code if promo else '', total_minor=pricing['total_minor'],
         review_due_at=review_due, delivery_due_at=delivery_due,
-        event_snapshot={'title_ru': event.title_ru, 'title_en': event.title_en,
+        event_snapshot={'open_date': event.open_date, 'title_ru': event.title_ru, 'title_en': event.title_en,
                         'start_at': event.start_at.isoformat() if event.start_at and not event.date_tba else None, 'timezone': event.venue.timezone,
                         'venue_ru': event.venue.name_ru, 'venue_en': event.venue.name_en,
                         'fan_id_required': event.fan_id_required,

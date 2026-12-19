@@ -1,4 +1,5 @@
 'use client';
+import { snapshotWhen } from '@/lib/schedule';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -8,8 +9,8 @@ import { useApi, useTask } from '@/lib/hooks';
 import { api } from '@/lib/api/client';
 import type { Order, PaginatedOrder, CreateCaseInput, Case } from '@/lib/api/generated';
 import { PriceSummary } from '@/features/checkout/promo-code';
-import { auditTime, eventTime } from '@/lib/datetime';
-import { localized, text } from '@/lib/safe';
+import { auditTime } from '@/lib/datetime';
+import { localized } from '@/lib/safe';
 import { parseRubles } from '@/lib/money';
 import { Alert, Button, Card, Checkbox, Currency, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Pagination, Select, Skeleton, StatusBadge, Textarea } from '@/components/ui';
 export function OrderCard({ order }: {
@@ -22,7 +23,7 @@ export function OrderCard({ order }: {
     <Currency value={order.total_minor}/>
   </div>
   <h3>{localized(order.event_snapshot, 'title', lang)}</h3>
-  <p>{eventTime(text(order.event_snapshot.start_at), text(order.event_snapshot.timezone), lang)}</p>
+  <p>{snapshotWhen(order.event_snapshot, lang)}</p>
   <div className="badges">
     <StatusBadge status={order.order_state}/>
     <StatusBadge status={order.payment_state}/>
@@ -62,7 +63,7 @@ export function OrderDetails({ id }: {
       <Card>
         <h2>{localized(order.event_snapshot, 'title', lang)}</h2>
         <p>{localized(order.event_snapshot, 'venue', lang)}</p>
-        <p>{eventTime(text(order.event_snapshot.start_at), text(order.event_snapshot.timezone), lang)}</p>
+        <p>{snapshotWhen(order.event_snapshot, lang)}</p>
         <div className="badges">
           <StatusBadge status={order.order_state}/>
           <StatusBadge status={order.payment_state}/>

@@ -1,4 +1,5 @@
 'use client';
+import { requestSession } from '@/lib/schedule';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -62,7 +63,8 @@ export function StaffRequestList() {
             <small>{r.customer_email}</small>
           </td>
           <td>
-            {r.custom_event_name || r.quotes[0]?.event.title_ru || 'Мероприятие из каталога'}
+            {r.custom_event_name || requestSession(r, 'ru').title || r.quotes[0]?.event.title_ru || 'Мероприятие из каталога'}
+            <small>{requestSession(r, 'ru').when}</small>
             <small>{r.preferences}</small>
           </td>
           <td>
@@ -103,9 +105,9 @@ export function StaffRequestDetail({ id }: {
     {!['CANCELLED', 'REJECTED', 'CONVERTED'].includes(request.status) && <><Button variant="secondary" onClick={() => setEdit(structuredClone(request))}>Ответ / назначение</Button><Button onClick={() => setQuoteRequest(structuredClone(request))}>Создать предложение</Button></>}
   </div>{task.error ? <ErrorState error={task.error}/> : null}<div className="order-grid">
     <Card>
-      <h2>{request.custom_event_name || 'Подбор на мероприятие из каталога'}</h2>
+      <h2>{request.custom_event_name || requestSession(request, 'ru').title || 'Подбор на мероприятие из каталога'}</h2>
       {request.event && <Link href={`/ru/staff/events/${request.event}`} className="text-link">Открыть мероприятие →</Link>}
-      <p>{request.city} · {request.desired_date}</p>
+      <p>{[request.city, requestSession(request, 'ru').when].filter(Boolean).join(' · ')}</p>
       <p>{request.quantity} бил. · общий бюджет <Currency value={request.budget_minor}/></p>
       {request.together_required && <Alert>Клиент просит места рядом. Подтверждайте соседство только после проверки.</Alert>}
       <p>{request.preferences}</p>

@@ -46,7 +46,7 @@ class EventSerializer(serializers.ModelSerializer):
     class Meta:
         model = Event
         fields = ['id', 'slug', 'title_ru', 'title_en', 'description_ru', 'description_en', 'category', 'venue',
-                  'participants', 'start_at', 'date_tba', 'sale_deadline', 'status', 'image', 'seating_plan',
+                  'participants', 'start_at', 'date_tba', 'open_date', 'sale_deadline', 'status', 'image', 'seating_plan',
                   'fan_id_required', 'fan_id_description_ru', 'fan_id_description_en', 'refund_policy_ru',
                   'refund_policy_en', 'refund_policy_approved', 'delivery_due_at', 'price_from_minor', 'orderable', 'version']
 
@@ -65,6 +65,36 @@ class EventSerializer(serializers.ModelSerializer):
             return False
 
 
+class EventCardSerializer(EventSerializer):
+    session_count = serializers.IntegerField(read_only=True)
+
+    class Meta(EventSerializer.Meta):
+        fields = [*EventSerializer.Meta.fields, 'session_count']
+
+
+class SessionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Event
+        fields = ['id', 'slug', 'start_at']
+
+
+class EventDetailSerializer(EventSerializer):
+    sessions = serializers.SerializerMethodField()
+    local_date = serializers.SerializerMethodField()
+
+    class Meta(EventSerializer.Meta):
+        fields = [*EventSerializer.Meta.fields, 'sessions', 'local_date']
+
+    def get_sessions(self, obj):
+        from .schedule import sessions_for
+        return SessionSerializer(sessions_for(obj), many=True).data
+
+    def get_local_date(self, obj):
+        from .schedule import local_date
+        day = local_date(obj)
+        return day.isoformat() if day else None
+
+
 class StaffEventSerializer(StrictModelSerializer):
     publication_issues = serializers.SerializerMethodField()
     expected_version = serializers.IntegerField(write_only=True, required=False, min_value=1)
@@ -72,7 +102,7 @@ class StaffEventSerializer(StrictModelSerializer):
     class Meta:
         model = Event
         fields = ['id', 'slug', 'title_ru', 'title_en', 'description_ru', 'description_en', 'category', 'venue',
-                  'participants', 'seating_plan', 'start_at', 'date_tba', 'sale_deadline', 'status', 'visibility',
+                  'participants', 'seating_plan', 'start_at', 'date_tba', 'open_date', 'series_key', 'sale_deadline', 'status', 'visibility',
                   'is_published', 'image', 'image_rights_source', 'image_rights_confirmed', 'fan_id_required',
                   'fan_id_description_ru', 'fan_id_description_en', 'refund_policy_ru', 'refund_policy_en',
                   'refund_policy_approved', 'late_delivery_due_at', 'version', 'expected_version', 'publication_issues']

@@ -29,6 +29,11 @@ export interface StaffField {
     createOnly?: boolean;
 }
 export function rowLabel(row: StaffRow) {
+    if (row.title_ru && 'start_at' in row) {
+        const when = row.start_at ? new Date(String(row.start_at)).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
+            : row.open_date ? 'Без фиксированной даты' : 'Дата уточняется';
+        return text(row.title_ru) + ' · ' + when;
+    }
     return text(row.title_ru) || text(row.name_ru) || text(row.name) || (row.sector ? [row.sector, row.row, row.number].filter(Boolean).join(' / ') : '') || text(row.number) || text(row.email) || row.id;
 }
 export function ReferencePicker({ path, value, onChange, required = false, disabled = false }: {

@@ -75,6 +75,9 @@ class Event(Record):
     seating_plan = models.ForeignKey('venues.SeatingPlan', on_delete=models.PROTECT, null=True, blank=True, related_name='events')
     start_at = models.DateTimeField(null=True, blank=True, db_index=True)
     date_tba = models.BooleanField(default=False)
+    open_date = models.BooleanField('Без фиксированной даты', default=False, db_default=False)
+    series_key = models.CharField('Код серии', max_length=100, blank=True, default='', db_default='',
+                                  help_text='Одинаковый код объединяет сеансы одной категории на одной площадке.')
     sale_deadline = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=10, default='SCHEDULED', db_index=True, choices=[('SCHEDULED', 'Scheduled'), ('POSTPONED', 'Postponed'), ('CANCELLED', 'Cancelled'), ('FINISHED', 'Finished')])
     visibility = models.CharField(max_length=8, default='PUBLIC', choices=[('PUBLIC', 'Public'), ('UNLISTED', 'Unlisted')])
@@ -102,8 +105,9 @@ class Event(Record):
 
     def clean(self):
         errors = {}
-        if self.date_tba == bool(self.start_at):
-            errors['start_at'] = 'Укажите дату либо включите «Дата уточняется».'
+        if sum(map(bool, (self.date_tba, self.open_date, self.start_at))) != 1:
+            errors['start_at'] = 'Укажите начало или выберите один режим без даты.'
+        self.series_key = self.series_key.strip()
         if self.start_at and self.sale_deadline is None:
             self.sale_deadline = self.start_at - timedelta(hours=2)
         if self.start_at and self.sale_deadline and self.sale_deadline >= self.start_at:

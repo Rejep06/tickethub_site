@@ -50,10 +50,19 @@ class QuoteSerializer(serializers.ModelSerializer):
 
 class RequestSerializer(serializers.ModelSerializer):
     quotes = serializers.SerializerMethodField()
+    event_info = serializers.SerializerMethodField()
+
+    def get_event_info(self, obj):
+        event = obj.event
+        if not event or (not isinstance(self, StaffRequestSerializer)
+                         and (not event.is_published or event.visibility != 'PUBLIC')):
+            return None
+        return {'title_ru': event.title_ru, 'title_en': event.title_en, 'start_at': event.start_at,
+                'timezone': event.venue.timezone, 'open_date': event.open_date}
 
     class Meta:
         model = TicketRequest
-        fields = ['id', 'number', 'event', 'custom_event_name', 'city', 'desired_date', 'quantity', 'preferences',
+        fields = ['id', 'number', 'event', 'event_info', 'custom_event_name', 'city', 'desired_date', 'quantity', 'preferences',
                   'together_required', 'budget_minor', 'comment', 'status', 'customer_name', 'customer_email',
                   'customer_phone', 'public_response', 'quotes', 'created_at', 'updated_at', 'version']
 

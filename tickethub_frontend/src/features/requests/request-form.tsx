@@ -13,14 +13,15 @@ import { ContactFields, LegalConsent } from '@/features/checkout/checkout';
 import { acceptedDocuments } from '@/lib/consents';
 import { parseRubles } from '@/lib/money';
 import { localized } from '@/lib/safe';
-import type { Event } from '@/lib/api/generated';
+import { eventWhen, type ScheduledEvent } from '@/lib/schedule';
+import Link from 'next/link';
 import { Alert, Button, Card, Checkbox, ErrorState, Field, Input, PageHeader, Textarea, Modal } from '@/components/ui';
 export function RequestForm() {
     const t = useT(), lang = useLang(), router = useRouter(), params = useSearchParams(), session = useSession(), config = useConfig(), task = useTask(), client = useQueryClient();
     const [loginOpen, setLoginOpen] = useState(false);
     useEffect(() => { if (isAuthRequired(task.error)) client.setQueryData(['session'], null); }, [task.error, client]);
     const slug = params.get('event') ?? '';
-    const event = useApi<Event>(`events/${encodeURIComponent(slug)}/`, !!slug);
+    const event = useApi<ScheduledEvent>(`events/${encodeURIComponent(slug)}/`, !!slug);
     const [name, setName] = useState(''), [phone, setPhone] = useState(''), [title, setTitle] = useState(''), [city, setCity] = useState(''), [date, setDate] = useState(''), [quantity, setQuantity] = useState(1), [budget, setBudget] = useState(''), [preferences, setPreferences] = useState((params.get('help') === 'fan-id' ? (lang === 'ru' ? 'Нужна помощь с оформлением Fan ID. ' : 'Need help applying for Fan ID. ') : '') + (params.get('category') ?? '')), [together, setTogether] = useState(false), [comment, setComment] = useState(''), [accepted, setAccepted] = useState<Record<string, number>>({});
     useEffect(() => {
         if (session.data) {
@@ -31,30 +32,38 @@ export function RequestForm() {
     useEffect(() => {
         if (event.data) {
             setTitle(localized(event.data, 'title', lang));
-            setCity(lang === 'ru' ? event.data.venue.city : event.data.venue.city_en);
+            setCity(lang === 'ru' ? event.data.venue.city : event.data.venue.city_en || event.data.venue.city);
         }
     }, [event.data, lang]);
+    const fixedDate = event.data?.local_date ?? '';
     return <div className="container section request-page">
   <div className="eyebrow">{t('requestEyebrow')}</div>
   <PageHeader title={t('requestTitle')} description={t('requestIntro')}/>
-  <div className="request-layout"><Card><form className="stack" onSubmit={e => {
+  <div className="request-layout"><Card><form id="ticket-request" className="stack" onSubmit={e => {
         e.preventDefault();
+        if (slug && !event.data) return;
         if (!session.data || isAuthRequired(session.error)) { setLoginOpen(true); return; }
         void task.run(async () => {
             await authApi.update({ name, phone, locale: lang });
             const value = budget.trim() ? parseRubles(budget) : null;
             if (value !== null && value <= 0)
                 throw new Error('INVALID_MONEY');
-            const result = await requestApi.create({ event_id: event.data?.id ?? null, custom_event_name: event.data ? '' : title, city, desired_date: date || null, quantity, preferences, together_required: together, budget_minor: value, comment, accepted_documents: acceptedDocuments(config?.legal_versions ?? {}, accepted) });
+            const result = await requestApi.create({ event_id: event.data?.id ?? null, custom_event_name: event.data ? '' : title, city, desired_date: fixedDate || date || null, quantity, preferences, together_required: together, budget_minor: value, comment, accepted_documents: acceptedDocuments(config?.legal_versions ?? {}, accepted) });
             await client.invalidateQueries({ queryKey: ['api'] });
             router.push(`/${lang}/account/requests/${result.id}?success=1`);
         });
     }}>
       {event.error ? <ErrorState error={event.error}/> : null}
+      {event.data?.start_at && <div className="stack-sm">
+        <strong>{eventWhen(event.data, lang)}</strong>
+        <small>{t('localTime')} · {event.data.venue.timezone}</small>
+        {(event.data.sessions?.length ?? 0) > 1 && <Link className="text-link" href={`/${lang}/events/${encodeURIComponent(slug)}#sessions`}>{t('changeSession')}</Link>}
+      </div>}
+      {event.data?.open_date && <small>{t('openDateHint')}</small>}
       <div className="form-grid">
         <Field label={t('eventName')}><Input required value={title} onChange={e => setTitle(e.target.value)} readOnly={!!event.data} maxLength={250}/></Field>
         <Field label={t('city')}><Input value={city} onChange={e => setCity(e.target.value)} maxLength={100}/></Field>
-        <Field label={t('desiredDate')}><Input type="date" value={date} onChange={e => setDate(e.target.value)}/></Field>
+        <Field label={t(fixedDate ? 'sessionDate' : 'desiredDate')}><Input type="date" readOnly={!!fixedDate} value={fixedDate || date} onChange={e => setDate(e.target.value)}/></Field>
         <Field label={t('quantity')}><Input required type="number" min={1} max={config?.request_limit ?? 100} value={quantity} onChange={e => setQuantity(Number(e.target.value))}/></Field>
         <Field label={t('budget')}><Input inputMode="decimal" placeholder={t('budgetPlaceholder')} value={budget} onChange={e => setBudget(e.target.value)}/></Field>
         <Field label={t('preferences')}><Textarea placeholder={t('preferencesPlaceholder')} value={preferences} onChange={e => setPreferences(e.target.value)} maxLength={500}/></Field>

@@ -13,7 +13,7 @@ from . import services
 
 
 def request_queryset():
-    return TicketRequest.objects.select_related('user', 'event').prefetch_related(
+    return TicketRequest.objects.select_related('user', 'event__venue').prefetch_related(
         'quotes__items', 'quotes__event__venue', 'quotes__event__category', 'quotes__event__participants').order_by('-created_at', 'id')
 
 

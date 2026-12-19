@@ -1,4 +1,5 @@
 'use client';
+import { snapshotWhen } from '@/lib/schedule';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,7 +9,7 @@ import { staffApi } from '@/lib/api/endpoints';
 import { idempotentPost } from '@/lib/api/attempts';
 import type { StaffOrder, RecordPaymentInput, RecordDeliveryInput, MoneyOperationInput } from '@/lib/api/generated';
 import { PriceSummary } from '@/features/checkout/promo-code';
-import { auditTime, eventTime, fromLocalInput, toLocalInput } from '@/lib/datetime';
+import { auditTime, fromLocalInput, toLocalInput } from '@/lib/datetime';
 import { localized, text } from '@/lib/safe';
 import { parseRubles, rubInput } from '@/lib/money';
 import { orderActions, deliveryProgress } from '@/lib/order-actions';
@@ -48,7 +49,7 @@ export function StaffOrderDetail({ id }: {
     <div className="stack">
       <Card>
         <h2>{localized(order.event_snapshot, 'title', 'ru')}</h2>
-        <p>{eventTime(text(order.event_snapshot.start_at), text(order.event_snapshot.timezone))}</p>
+        <p>{snapshotWhen(order.event_snapshot, 'ru')}</p>
         <p>{localized(order.event_snapshot, 'venue', 'ru')}</p>
         <Link href={`/ru/staff/events/${order.event}`} className="text-link">Карточка события →</Link>
         <div className="table-wrap"><table>

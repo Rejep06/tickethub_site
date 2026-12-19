@@ -40,15 +40,24 @@ def create_ticket_request(user, data, idempotency_key, analytics_session_key='')
     require(settings.PUBLIC_FORMS_ENABLED, 'FORMS_DISABLED', 'Приём новых заявок временно закрыт.', status=503)
     require_customer_profile(user)
     event = None
+    desired_date = data.get('desired_date')
     if data.get('event_id'):
-        event = get_object_or_404(Event, pk=data['event_id'], is_published=True, visibility='PUBLIC')
+        from events.schedule import local_date
+        from events.services import public_events
+        event = get_object_or_404(public_events().select_related(None).select_related('venue')
+                                  .prefetch_related(None), pk=data['event_id'])
+        if event.start_at:
+            session_day = local_date(event)
+            require(desired_date is None or desired_date == session_day,
+                    'SESSION_DATE_CHANGED', 'Дата изменилась. Выберите сеанс заново.', status=400)
+            desired_date = session_day
     require(event or data.get('custom_event_name', '').strip() or data.get('comment', '').strip(),
             'EVENT_REQUIRED', 'Опишите нужное мероприятие.', status=400)
     require(1 <= data['quantity'] <= settings.REQUEST_LIMIT, 'INVALID_QUANTITY', 'Проверьте количество.', status=400)
     accept_documents(user, data.get('accepted_documents', {}), 'REQUEST')
     request = TicketRequest.objects.create(user=user, event=event, quantity=data['quantity'],
         custom_event_name=data.get('custom_event_name', ''), city=data.get('city', ''),
-        desired_date=data.get('desired_date'), preferences=data.get('preferences', ''),
+        desired_date=desired_date, preferences=data.get('preferences', ''),
         together_required=data.get('together_required', False), budget_minor=data.get('budget_minor'),
         comment=data.get('comment', ''), customer_name=user.name, customer_email=user.email,
         customer_phone=user.phone, idempotency_key=idempotency_key, request_hash=digest,

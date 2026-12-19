@@ -220,8 +220,13 @@ function EntityForm({ initial, resource, name, onSaved, onDirtyChange, disabled 
             {readOnly && <Alert>Опубликованная версия доступна только для чтения. Создайте новую версию.</Alert>}
             {!initial && name === 'events' && <section className="stack new-event-cover"><h2>Обложка мероприятия</h2><ImagePicker value={cover} onChange={value => { setCover(value); setDirty(true); task.setError(null); }} disabled={task.busy} error={task.error} /><small>Можно добавить сейчас или после создания мероприятия.</small></section>}
             {createdRecord && name === 'events' && Boolean(task.error) && <Alert>Мероприятие уже создано. Не удалось завершить загрузку обложки; повторная попытка не создаст второе мероприятие. <Link className="text-link" href={`/ru/staff/events/${createdRecord.id}#event-cover`}>Открыть сохранённую карточку →</Link></Alert>}
-            <StaffFields fields={resource.fields} values={values} setValue={(key, value) => {
-                setValues({ ...values, [key]: value });
+            <StaffFields fields={name === 'events' && (values.open_date || values.date_tba)
+                ? resource.fields.filter(field => !['start_at', 'late_delivery_due_at'].includes(field.name))
+                : resource.fields} values={values} setValue={(key, value) => {
+                if (name === 'events' && (key === 'open_date' || key === 'date_tba') && value) {
+                    setValues({ ...values, open_date: key === 'open_date', date_tba: key === 'date_tba',
+                        start_at: '', sale_deadline: '', late_delivery_due_at: '' });
+                } else setValues({ ...values, [key]: value });
                 setDirty(true);
             }} error={task.error} isNew={!initial} disabled={disabled || !!readOnly || task.busy || !!createdRecord} />
             {dirty && <small>Есть несохранённые изменения. Сохраните их перед переходом на другую страницу.</small>}

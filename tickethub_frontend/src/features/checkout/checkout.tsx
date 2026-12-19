@@ -1,4 +1,5 @@
 'use client';
+import { eventWhen } from '@/lib/schedule';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -13,7 +14,7 @@ import { PromoCodeField, PriceSummary } from './promo-code';
 import { orderPromoFields, promoMatchesHold, type PromoSelection } from '@/lib/promotions';
 import { loadDraft, type SelectionDraft } from '@/lib/drafts';
 import type { Availability, Event, Hold, HoldItem, PreviewResult, QuoteEvent, Request as TicketRequest } from '@/lib/api/generated';
-import { countdown, eventTime, remainingSeconds } from '@/lib/datetime';
+import { countdown, remainingSeconds } from '@/lib/datetime';
 import { localized } from '@/lib/safe';
 import { useT, useLang } from '@/i18n/use-t';
 import { Alert, Button, Card, Checkbox, Currency, ErrorState, Field, FieldErrors, Input, Modal, PageHeader, Select, Skeleton, Textarea } from '@/components/ui';
@@ -223,7 +224,7 @@ export function Checkout() {
     </div>
     <div className="stack">{info && <Card>
         <h2>{localized(info, 'title', lang)}</h2>
-        <p>{eventTime(info.start_at, info.venue.timezone, lang)}</p>
+        <p>{eventWhen(info, lang)}</p>
         <p>{localized(info.venue, 'name', lang)}</p>
       </Card>}{event.error && !requestId && <ErrorState error={event.error} retry={() => void event.refetch()}/>} {holdId && <Card>{hold.isPending ? <Skeleton /> : hold.error ? <ErrorState error={hold.error} retry={() => void hold.refetch()}/> : hold.data && <div className="stack">
           <h2>{t('holdTitle')}</h2>

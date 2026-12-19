@@ -75,7 +75,7 @@ def save_event(instance, data, actor):
         old = get_object_or_404(Event.objects.select_for_update(), pk=instance.pk)
         check_version(old, expected)
         event = old
-        previous = (old.status, old.start_at, old.is_published)
+        previous = (old.status, old.start_at, old.is_published, old.open_date)
     else:
         event = Event()
         previous = None
@@ -90,7 +90,7 @@ def save_event(instance, data, actor):
     event.save()
     if participants is not None:
         event.participants.set(participants)
-    if previous and previous != (event.status, event.start_at, event.is_published):
+    if previous and previous != (event.status, event.start_at, event.is_published, event.open_date):
         from tickets.services import release_event_holds_locked
         from orders.models import OrderHistory
         release_event_holds_locked(event, 'RELEASED')

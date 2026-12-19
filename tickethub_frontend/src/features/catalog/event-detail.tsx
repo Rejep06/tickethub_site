@@ -3,8 +3,10 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { CalendarDays, MapPin, Ticket, ArrowRight, Trash2, Maximize } from 'lucide-react';
-import type { Event as EventData, Offer, Availability, SeatMap, SelectionInput } from '@/lib/api/generated';
+import { CalendarDays, MapPin, Ticket, ArrowRight, Trash2, Maximize, ArrowUpRight } from 'lucide-react';
+import { eventWhen, type ScheduledEvent as EventData } from '@/lib/schedule';
+import { SessionPicker } from './session-picker';
+import type { Offer, Availability, SeatMap, SelectionInput } from '@/lib/api/generated';
 import { useApi } from '@/lib/hooks';
 import { useConfig } from '@/features/auth/session';
 import { useLang, useT } from '@/i18n/use-t';
@@ -21,6 +23,7 @@ export function EventDetail({ event }: {
     event: EventData;
 }) {
     const t = useT(), lang = useLang(), track = useEventAnalytics(event.id);
+    const requestHref = `/${lang}/request?event=${encodeURIComponent(event.slug)}`;
     const [portrait, setPortrait] = useState(false), [coverOpen, setCoverOpen] = useState(false);
     const [failedImage, setFailedImage] = useState<string | null>(null);
     const imageSource = mediaPath(event.image), image = imageSource === failedImage ? null : imageSource;
@@ -37,9 +40,9 @@ export function EventDetail({ event }: {
         <div className="event-meta">
           <CalendarDays size={19}/>
           <div>
-            {eventTime(event.start_at, event.venue.timezone, lang)}
-            <br />
-            <small>{t('localTime')} · {event.venue.timezone}</small>
+            {eventWhen(event, lang)}
+            {event.start_at && <><br /><small>{t('localTime')} · {event.venue.timezone}</small></>}
+            {event.open_date && <><br /><small>{t('openDateHint')}</small></>}
           </div>
         </div>
         <div className="event-meta">
@@ -48,6 +51,8 @@ export function EventDetail({ event }: {
         </div>
         {event.status !== 'SCHEDULED' && <div><StatusBadge status={event.status}/></div>}
       </div>
+      <SessionPicker event={event}/>
+      <Link className="btn btn-primary request-shortcut" href={requestHref + '#ticket-request'}>{t('selectionRequest')}<ArrowUpRight size={18} aria-hidden="true"/></Link>
     </div>
     <div className={`event-hero-image ${portrait ? 'is-poster' : ''}`}>{image ? <Image src={image} onError={() => setFailedImage(image)} onLoad={e => setPortrait(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight < 1.2)} alt={localized(event, 'title', lang)} fill sizes="(max-width: 900px) 100vw, 50vw" priority unoptimized/> : <div className="cover-fallback"><Ticket size={90} strokeWidth={1}/></div>}</div>
     {image && <Button type="button" variant="ghost" className="view-cover-button" onClick={() => setCoverOpen(true)}><Maximize size={16}/>{t('openCover')}</Button>}
@@ -55,11 +60,11 @@ export function EventDetail({ event }: {
   {event.fan_id_required && <div style={{ marginTop: 28 }}><Alert>
       <strong>{t('fanIdRequired')}</strong>
       <p>{localized(event, 'fan_id_description', lang) || t('fanIdHelp')}</p>
-      <Link className="text-link" href={`/${lang}/request?event=${encodeURIComponent(event.slug)}&help=fan-id`}>{t('needHelp')}</Link>
+      <Link className="text-link" href={`/${lang}/request?event=${encodeURIComponent(event.slug)}&help=fan-id#ticket-request`}>{t('needHelp')}</Link>
     </Alert></div>}
   <section className="section" id="tickets">
     <h2 style={{ marginBottom: 26 }}>{t('chooseTickets')}</h2>
-    <TicketSelection event={event}/>
+    <TicketSelection key={event.id} event={event}/>
   </section>
   <section className="grid-2 section event-description-grid">
     <Card className="stack">
@@ -71,8 +76,8 @@ export function EventDetail({ event }: {
       <h2>{t('refundRules')}</h2>
       <p className="pre-line">{localized(event, 'refund_policy', lang) || t('refundClarify')}</p>
       <hr className="separator"/>
-      <strong>{t('deliveryDue')}</strong>
-      <p>{eventTime(event.delivery_due_at, event.venue.timezone, lang)}</p>
+      {event.delivery_due_at && <><strong>{t('deliveryDue')}</strong>
+      <p>{eventTime(event.delivery_due_at, event.venue.timezone, lang)}</p></>}
       <small>{t('managerPayment')}</small>
     </Card>
   </section>
@@ -139,6 +144,7 @@ function TicketSelection({ event }: {
     const requestHref = `/${lang}/request?event=${encodeURIComponent(event.slug)}`;
     const canOrder = canCheckout(config, current);
     const intakeReason = intakeMessage(config, current);
+    const hasStock = numbered ? availableSeats.length > 0 : current?.offers?.some(offer => (offer.available_count ?? 0) > 0);
     const chosen = numbered ? seats.length > 0 : !!selectedOffer;
     const adjacent = numbered && seats.length > 1 ? seats.map(id => map.data?.seats?.find(s => s.id === id)) : [];
     const positions = adjacent.map(s => s?.adjacency_position).filter((x): x is number => typeof x === 'number').sort((a, b) => a - b);
@@ -188,10 +194,10 @@ function TicketSelection({ event }: {
         }}>
             {active ? '✓ ' : ''}
             {t('chooseTickets')}
-          </Button> : <Link className="btn btn-secondary" href={`${requestHref}&category=${encodeURIComponent(localized(offer, 'name', lang))}`}>{t('requestSubmit')}</Link>}
+          </Button> : <Link className="btn btn-secondary" href={`${requestHref}&category=${encodeURIComponent(localized(offer, 'name', lang))}#ticket-request`}>{t('requestSubmit')}</Link>}
         </div>;
     })}
-        {!offers.data?.length && <EmptyState title={t('checkOptions')}><Link className="btn btn-primary" href={requestHref}>{t('requestSubmit')}</Link></EmptyState>}
+        {!offers.data?.length && <EmptyState title={t('checkOptions')}/>}
       </div>}
     </div>
     <Card id="selection-summary" className="selection-summary stack-sm">
@@ -220,18 +226,20 @@ function TicketSelection({ event }: {
           <Input id="quantity" type="number" min={1} max={Math.min(limit, currentOffer?.available_count ?? 0)} value={quantity} onChange={e => setQuantity(Math.max(1, Math.min(limit, Number(e.target.value) || 1)))}/>
         </div>
       </div>}
-      {!chosen && <p className="muted">{t('nothingSelected')}</p>}
+      {!chosen && <p className="muted">{t(hasStock ? 'nothingSelected' : 'requestOnlyHint')}</p>}
       {adjacent.length > 1 && !together && <Alert>{t('separateSeats')}</Alert>}
-      <div className="selection-total">
+      {(chosen || hasStock) && <div className="selection-total">
         <span>{t('total')}</span>
         <span>{unavailable.length ? '—' : formatMoney(sum, lang)}</span>
-      </div>
-      {canOrder ? <Button disabled={!chosen || priceChanged || unavailable.length > 0 || (!numbered && quantity > (currentOffer?.available_count ?? 0))} onClick={proceed}>
+      </div>}
+      {canOrder && (hasStock || chosen) && <Button disabled={!chosen || priceChanged || unavailable.length > 0 || (!numbered && quantity > (currentOffer?.available_count ?? 0))} onClick={proceed}>
         {t('continueCheckout')}
         <ArrowRight size={18}/>
-      </Button> : <Link className="btn btn-primary" href={requestHref}>{t('requestSubmit')}</Link>}
-      <small>{t('availabilityNote')}</small>
-      <Link className="text-link" href={requestHref}>{t('requestTickets')}</Link>
+      </Button>}
+      {canOrder && hasStock && <small>{t('availabilityNote')}</small>}
+      <Link className={`btn request-action ${chosen && canOrder ? 'btn-secondary' : 'btn-primary'}`} href={requestHref + '#ticket-request'}>
+        {t('selectionRequest')}<ArrowUpRight size={18} aria-hidden="true"/>
+      </Link>
     </Card>
   </div>}
   {chosen && canOrder && visible && !error && <div className="mobile-selection-rail"><div><small>{t('selectedCount', { count: numbered ? seats.length : quantity })}</small><strong>{unavailable.length ? '—' : formatMoney(sum, lang)}</strong></div><Button onClick={() => document.getElementById('selection-summary')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' })}>{t('selectionSummary')}<ArrowRight size={17} /></Button></div>}
